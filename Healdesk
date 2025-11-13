@@ -1,0 +1,536 @@
+import React, { useState, useEffect } from 'react';
+import { Calendar, Clock, Search, Download, Settings, User, Mail, ArrowLeft, Plus, Eye, Filter, X } from 'lucide-react';
+
+const HealDeskSystem = () => {
+  const [currentView, setCurrentView] = useState('dashboard');
+  const [visits, setVisits] = useState([]);
+  const [todayVisits, setTodayVisits] = useState(0);
+  const [lastHourVisits, setLastHourVisits] = useState(0);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [filterDate, setFilterDate] = useState('');
+  const [filterClass, setFilterClass] = useState('');
+  const [showAddVisit, setShowAddVisit] = useState(false);
+  const [timetable, setTimetable] = useState({});
+  const [teachers, setTeachers] = useState({});
+
+  // Sample timetable structure (You'll replace this with your actual timetable)
+  const sampleTimetable = {
+    'Class 10A': {
+      'Monday': [
+        { period: 1, time: '08:00-08:45', subject: 'Mathematics', teacher: 'math.teacher@school.com' },
+        { period: 2, time: '08:45-09:30', subject: 'English', teacher: 'english.teacher@school.com' },
+        { period: 3, time: '09:30-10:15', subject: 'Science', teacher: 'science.teacher@school.com' },
+        { period: 4, time: '10:30-11:15', subject: 'Social Studies', teacher: 'social.teacher@school.com' },
+        { period: 5, time: '11:15-12:00', subject: 'Hindi', teacher: 'hindi.teacher@school.com' },
+      ],
+      // Add other days...
+    },
+    // Add other classes...
+  };
+
+  // Sample class teachers
+  const sampleClassTeachers = {
+    'Class 10A': 'classteacher10a@school.com',
+    'Class 10B': 'classteacher10b@school.com',
+    // Add more...
+  };
+
+  // Initialize data from storage
+  useEffect(() => {
+    loadVisitsFromStorage();
+    loadTimetableFromStorage();
+    loadTeachersFromStorage();
+  }, []);
+
+  // Update real-time counters
+  useEffect(() => {
+    updateCounters();
+    const interval = setInterval(updateCounters, 60000); // Update every minute
+    return () => clearInterval(interval);
+  }, [visits]);
+
+  const loadVisitsFromStorage = async () => {
+    try {
+      const result = await window.storage.get('healdesk-visits');
+      if (result && result.value) {
+        setVisits(JSON.parse(result.value));
+      }
+    } catch (error) {
+      console.log('No previous visits found');
+    }
+  };
+
+  const loadTimetableFromStorage = async () => {
+    try {
+      const result = await window.storage.get('healdesk-timetable');
+      if (result && result.value) {
+        setTimetable(JSON.parse(result.value));
+      } else {
+        setTimetable(sampleTimetable);
+        await window.storage.set('healdesk-timetable', JSON.stringify(sampleTimetable));
+      }
+    } catch (error) {
+      setTimetable(sampleTimetable);
+    }
+  };
+
+  const loadTeachersFromStorage = async () => {
+    try {
+      const result = await window.storage.get('healdesk-teachers');
+      if (result && result.value) {
+        setTeachers(JSON.parse(result.value));
+      } else {
+        setTeachers(sampleClassTeachers);
+        await window.storage.set('healdesk-teachers', JSON.stringify(sampleClassTeachers));
+      }
+    } catch (error) {
+      setTeachers(sampleClassTeachers);
+    }
+  };
+
+  const saveVisitsToStorage = async (updatedVisits) => {
+    try {
+      await window.storage.set('healdesk-visits', JSON.stringify(updatedVisits));
+    } catch (error) {
+      console.error('Failed to save visits:', error);
+    }
+  };
+
+  const updateCounters = () => {
+    const now = new Date();
+    const today = now.toDateString();
+    const oneHourAgo = new Date(now.getTime() - 60 * 60 * 1000);
+
+    const todayCount = visits.filter(v => new Date(v.checkIn).toDateString() === today).length;
+    const lastHourCount = visits.filter(v => new Date(v.checkIn) >= oneHourAgo).length;
+
+    setTodayVisits(todayCount);
+    setLastHourVisits(lastHourCount);
+  };
+
+  const getCurrentPeriod = (studentClass) => {
+    const now = new Date();
+    const currentDay = now.toLocaleDateString('en-US', { weekday: 'long' });
+    const currentTime = now.getHours() * 60 + now.getMinutes();
+
+    const classTimetable = timetable[studentClass];
+    if (!classTimetable || !classTimetable[currentDay]) return null;
+
+    for (const period of classTimetable[currentDay]) {
+      const [start, end] = period.time.split('-');
+      const [startHour, startMin] = start.split(':').map(Number);
+      const [endHour, endMin] = end.split(':').map(Number);
+      
+      const startTime = startHour * 60 + startMin;
+      const endTime = endHour * 60 + endMin;
+
+      if (currentTime >= startTime && currentTime <= endTime) {
+        return period;
+      }
+    }
+    return null;
+  };
+
+  const sendNotificationEmails = (visit) => {
+    // This simulates sending emails. In a real implementation, this would call your backend API
+    const currentPeriod = getCurrentPeriod(visit.studentClass);
+    const classTeacher = teachers[visit.studentClass];
+    
+    const emailData = {
+      classTeacher: classTeacher,
+      subjectTeacher: currentPeriod ? currentPeriod.teacher : null,
+      studentName: visit.studentName,
+      studentClass: visit.studentClass,
+      rollNumber: visit.rollNumber,
+      reason: visit.reason,
+      checkInTime: new Date(visit.checkIn).toLocaleString(),
+      currentSubject: currentPeriod ? currentPeriod.subject : 'Break/Free Period'
+    };
+
+    console.log('ðŸ“§ Email notifications sent:', emailData);
+    // In production: call your email API here
+    // fetch('/api/send-notifications', { method: 'POST', body: JSON.stringify(emailData) });
+  };
+
+  const addVisit = async (visitData) => {
+    const newVisit = {
+      id: Date.now(),
+      ...visitData,
+      checkIn: new Date().toISOString(),
+      checkOut: null,
+      status: 'In Health Center'
+    };
+
+    const updatedVisits = [newVisit, ...visits];
+    setVisits(updatedVisits);
+    await saveVisitsToStorage(updatedVisits);
+    
+    // Send email notifications
+    sendNotificationEmails(newVisit);
+    
+    setShowAddVisit(false);
+  };
+
+  const checkOutStudent = async (visitId) => {
+    const updatedVisits = visits.map(v => 
+      v.id === visitId 
+        ? { ...v, checkOut: new Date().toISOString(), status: 'Returned to Class' }
+        : v
+    );
+    setVisits(updatedVisits);
+    await saveVisitsToStorage(updatedVisits);
+
+    // Send return notification
+    const visit = updatedVisits.find(v => v.id === visitId);
+    if (visit) {
+      console.log('ðŸ“§ Return notification sent for:', visit.studentName);
+    }
+  };
+
+  const exportToCSV = () => {
+    const headers = ['Date', 'Time', 'Student Name', 'Class', 'Roll No', 'Reason', 'Check In', 'Check Out', 'Status'];
+    const rows = filteredVisits.map(v => [
+      new Date(v.checkIn).toLocaleDateString(),
+      new Date(v.checkIn).toLocaleTimeString(),
+      v.studentName,
+      v.studentClass,
+      v.rollNumber,
+      v.reason,
+      new Date(v.checkIn).toLocaleString(),
+      v.checkOut ? new Date(v.checkOut).toLocaleString() : 'Still in health center',
+      v.status
+    ]);
+
+    const csv = [headers, ...rows].map(row => row.join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `healdesk_visits_${new Date().toISOString().split('T')[0]}.csv`;
+    a.click();
+  };
+
+  const filteredVisits = visits.filter(visit => {
+    const matchesSearch = visit.studentName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                          visit.studentClass.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                          visit.rollNumber.toLowerCase().includes(searchTerm.toLowerCase());
+    
+    const matchesDate = !filterDate || new Date(visit.checkIn).toISOString().split('T')[0] === filterDate;
+    const matchesClass = !filterClass || visit.studentClass === filterClass;
+    
+    return matchesSearch && matchesDate && matchesClass;
+  });
+
+  const uniqueClasses = [...new Set(visits.map(v => v.studentClass))];
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-purple-900 via-purple-800 to-blue-900">
+      {/* Header */}
+      <div className="bg-gradient-to-r from-blue-600 to-purple-600 p-4 shadow-lg">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="bg-white p-2 rounded-lg">
+              <div className="text-3xl">ðŸ¥</div>
+            </div>
+            <div>
+              <h1 className="text-white text-xl font-bold">HealDesk</h1>
+              <p className="text-blue-100 text-sm">Student Health & Wellness Portal</p>
+            </div>
+          </div>
+          <button
+            onClick={() => setCurrentView(currentView === 'dashboard' ? 'history' : 'dashboard')}
+            className="bg-white text-purple-600 px-4 py-2 rounded-lg font-semibold flex items-center gap-2 hover:bg-blue-50 transition"
+          >
+            {currentView === 'dashboard' ? <Settings className="w-4 h-4" /> : <ArrowLeft className="w-4 h-4" />}
+            {currentView === 'dashboard' ? 'View History' : 'Back to Dashboard'}
+          </button>
+        </div>
+      </div>
+
+      <div className="p-4 max-w-4xl mx-auto">
+        {currentView === 'dashboard' ? (
+          <>
+            {/* Dashboard Cards */}
+            <div className="space-y-4 mb-4">
+              <div className="bg-gray-900 rounded-xl p-6 border-2 border-blue-500">
+                <div className="flex items-center gap-3 mb-4">
+                  <div className="bg-red-500 p-2 rounded-lg">
+                    <Calendar className="w-6 h-6 text-white" />
+                  </div>
+                </div>
+                <div className="text-5xl font-bold text-blue-400 mb-2">{todayVisits}</div>
+                <div className="text-gray-300 text-lg mb-1">Total Visits Today</div>
+                <div className="text-green-400 text-sm flex items-center gap-1">
+                  <span>â†‘</span> Updated in real-time
+                </div>
+              </div>
+
+              <div className="bg-gray-900 rounded-xl p-6 border-2 border-blue-500">
+                <div className="flex items-center gap-3 mb-4">
+                  <div className="bg-red-500 p-2 rounded-lg">
+                    <Clock className="w-6 h-6 text-white" />
+                  </div>
+                </div>
+                <div className="text-5xl font-bold text-blue-400 mb-2">{lastHourVisits}</div>
+                <div className="text-gray-300 text-lg mb-1">Visits in Last Hour</div>
+                <div className="text-green-400 text-sm flex items-center gap-1">
+                  <span>â†‘</span> Real-time tracking
+                </div>
+              </div>
+            </div>
+
+            {/* Add Visit Button */}
+            <button
+              onClick={() => setShowAddVisit(true)}
+              className="w-full bg-gradient-to-r from-green-500 to-green-600 text-white py-4 rounded-xl font-bold text-lg flex items-center justify-center gap-2 hover:from-green-600 hover:to-green-700 transition shadow-lg"
+            >
+              <Plus className="w-6 h-6" />
+              Record New Visit
+            </button>
+
+            {/* Current Visits */}
+            <div className="mt-6">
+              <h2 className="text-white text-xl font-bold mb-3">Currently in Health Center</h2>
+              {visits.filter(v => !v.checkOut).length === 0 ? (
+                <div className="bg-gray-900 rounded-xl p-6 text-center text-gray-400">
+                  No students currently in health center
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {visits.filter(v => !v.checkOut).map(visit => (
+                    <div key={visit.id} className="bg-gray-900 rounded-xl p-4 border-2 border-orange-500">
+                      <div className="flex justify-between items-start mb-2">
+                        <div>
+                          <div className="text-white font-bold text-lg">{visit.studentName}</div>
+                          <div className="text-gray-400 text-sm">{visit.studentClass} â€¢ Roll No: {visit.rollNumber}</div>
+                        </div>
+                        <span className="bg-orange-500 text-white px-3 py-1 rounded-full text-xs font-bold">
+                          Active
+                        </span>
+                      </div>
+                      <div className="text-gray-300 text-sm mb-3">
+                        <strong>Reason:</strong> {visit.reason}
+                      </div>
+                      <div className="text-gray-400 text-xs mb-3">
+                        Check-in: {new Date(visit.checkIn).toLocaleString()}
+                      </div>
+                      <button
+                        onClick={() => checkOutStudent(visit.id)}
+                        className="w-full bg-blue-600 text-white py-2 rounded-lg font-semibold hover:bg-blue-700 transition"
+                      >
+                        Mark as Returned to Class
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        ) : (
+          <>
+            {/* History View */}
+            <div className="mb-6">
+              <h2 className="text-white text-2xl font-bold mb-4">Visit History & Records</h2>
+              
+              {/* Search and Filters */}
+              <div className="bg-gray-900 rounded-xl p-4 mb-4 space-y-3">
+                <div className="relative">
+                  <Search className="absolute left-3 top-3 w-5 h-5 text-gray-400" />
+                  <input
+                    type="text"
+                    placeholder="Search by name, class, or roll number..."
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    className="w-full pl-10 pr-4 py-2 bg-gray-800 text-white rounded-lg border border-gray-700 focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-gray-400 text-sm block mb-1">Filter by Date</label>
+                    <input
+                      type="date"
+                      value={filterDate}
+                      onChange={(e) => setFilterDate(e.target.value)}
+                      className="w-full px-3 py-2 bg-gray-800 text-white rounded-lg border border-gray-700 focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+                  
+                  <div>
+                    <label className="text-gray-400 text-sm block mb-1">Filter by Class</label>
+                    <select
+                      value={filterClass}
+                      onChange={(e) => setFilterClass(e.target.value)}
+                      className="w-full px-3 py-2 bg-gray-800 text-white rounded-lg border border-gray-700 focus:border-blue-500 focus:outline-none"
+                    >
+                      <option value="">All Classes</option>
+                      {uniqueClasses.map(cls => (
+                        <option key={cls} value={cls}>{cls}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => {
+                      setSearchTerm('');
+                      setFilterDate('');
+                      setFilterClass('');
+                    }}
+                    className="flex-1 bg-gray-700 text-white py-2 rounded-lg font-semibold hover:bg-gray-600 transition flex items-center justify-center gap-2"
+                  >
+                    <X className="w-4 h-4" />
+                    Clear Filters
+                  </button>
+                  
+                  <button
+                    onClick={exportToCSV}
+                    className="flex-1 bg-green-600 text-white py-2 rounded-lg font-semibold hover:bg-green-700 transition flex items-center justify-center gap-2"
+                  >
+                    <Download className="w-4 h-4" />
+                    Export CSV
+                  </button>
+                </div>
+              </div>
+
+              {/* Results Summary */}
+              <div className="text-gray-300 mb-3">
+                Showing {filteredVisits.length} of {visits.length} total visits
+              </div>
+
+              {/* Visit Records */}
+              <div className="space-y-3">
+                {filteredVisits.length === 0 ? (
+                  <div className="bg-gray-900 rounded-xl p-6 text-center text-gray-400">
+                    No visits found matching your filters
+                  </div>
+                ) : (
+                  filteredVisits.map(visit => (
+                    <div key={visit.id} className="bg-gray-900 rounded-xl p-4 border border-gray-700">
+                      <div className="flex justify-between items-start mb-2">
+                        <div>
+                          <div className="text-white font-bold">{visit.studentName}</div>
+                          <div className="text-gray-400 text-sm">{visit.studentClass} â€¢ Roll No: {visit.rollNumber}</div>
+                        </div>
+                        <span className={`px-3 py-1 rounded-full text-xs font-bold ${
+                          visit.checkOut ? 'bg-green-500 text-white' : 'bg-orange-500 text-white'
+                        }`}>
+                          {visit.status}
+                        </span>
+                      </div>
+                      
+                      <div className="bg-gray-800 rounded-lg p-3 mb-2">
+                        <div className="text-gray-300 text-sm mb-1">
+                          <strong>Reason:</strong> {visit.reason}
+                        </div>
+                        <div className="text-gray-400 text-xs grid grid-cols-2 gap-2">
+                          <div>
+                            <strong>Check-in:</strong><br />
+                            {new Date(visit.checkIn).toLocaleString()}
+                          </div>
+                          {visit.checkOut && (
+                            <div>
+                              <strong>Check-out:</strong><br />
+                              {new Date(visit.checkOut).toLocaleString()}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {visit.checkOut && (
+                        <div className="text-gray-400 text-xs">
+                          Duration: {Math.round((new Date(visit.checkOut) - new Date(visit.checkIn)) / 60000)} minutes
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Add Visit Modal */}
+      {showAddVisit && (
+        <div className="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center p-4 z-50">
+          <div className="bg-gray-900 rounded-xl p-6 max-w-md w-full border-2 border-blue-500">
+            <h3 className="text-white text-xl font-bold mb-4">Record New Visit</h3>
+            <form onSubmit={(e) => {
+              e.preventDefault();
+              const formData = new FormData(e.target);
+              addVisit({
+                studentName: formData.get('studentName'),
+                studentClass: formData.get('studentClass'),
+                rollNumber: formData.get('rollNumber'),
+                reason: formData.get('reason')
+              });
+            }}>
+              <div className="space-y-4">
+                <div>
+                  <label className="text-gray-300 text-sm block mb-1">Student Name</label>
+                  <input
+                    type="text"
+                    name="studentName"
+                    required
+                    className="w-full px-3 py-2 bg-gray-800 text-white rounded-lg border border-gray-700 focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                
+                <div>
+                  <label className="text-gray-300 text-sm block mb-1">Class</label>
+                  <input
+                    type="text"
+                    name="studentClass"
+                    required
+                    placeholder="e.g., Class 10A"
+                    className="w-full px-3 py-2 bg-gray-800 text-white rounded-lg border border-gray-700 focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                
+                <div>
+                  <label className="text-gray-300 text-sm block mb-1">Roll Number</label>
+                  <input
+                    type="text"
+                    name="rollNumber"
+                    required
+                    className="w-full px-3 py-2 bg-gray-800 text-white rounded-lg border border-gray-700 focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                
+                <div>
+                  <label className="text-gray-300 text-sm block mb-1">Reason for Visit</label>
+                  <textarea
+                    name="reason"
+                    required
+                    rows="3"
+                    className="w-full px-3 py-2 bg-gray-800 text-white rounded-lg border border-gray-700 focus:border-blue-500 focus:outline-none resize-none"
+                  />
+                </div>
+              </div>
+              
+              <div className="flex gap-3 mt-6">
+                <button
+                  type="button"
+                  onClick={() => setShowAddVisit(false)}
+                  className="flex-1 bg-gray-700 text-white py-3 rounded-lg font-semibold hover:bg-gray-600 transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 bg-blue-600 text-white py-3 rounded-lg font-semibold hover:bg-blue-700 transition"
+                >
+                  Record Visit
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default HealDeskSystem;
